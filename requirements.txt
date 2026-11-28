@@ -9,3 +9,4 @@ scikit-learn
 seisbench
 huggingface_hub
 jupyter
+voila
