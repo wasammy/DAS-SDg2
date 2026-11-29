@@ -3,7 +3,7 @@ title: Detecting Underground Explosions with Fiber-Optic Sensing
 subtitle: ME 473 Senior Design, Group 2, The City College of New York
 ---
 
-**Team:** Sammy (team lead), Ahnaf, Himi, Osman, Sofian, Mahmoud
+**Team:** Ahnaf, Himi, Osman, Mahmoud, Sofian, Susamy
 
 Distributed acoustic sensing (DAS) turns a fiber-optic cable into thousands of seismic sensors, but no underground
 nuclear explosion (UNE) has ever been recorded on DAS. So we asked how well a classifier trained only on seismometer
