@@ -1,0 +1,52 @@
+# Builds the Jupyter Book site on every push and PR; deploys to GitHub Pages only from main.
+# Notebooks are not executed (no --execute): data/ isn't in the repo, so the saved outputs are used as they are.
+name: Website
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      BASE_URL: /${{ github.event.repository.name }}  # project sites live under /<repo>/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22  # mystmd needs node >= 22
+      - name: Install Jupyter Book
+        run: pip install "jupyter-book==2.2.0"
+      - name: Refresh the figures page from assets/
+        run: python website/make_gallery.py
+      - name: Build the site
+        run: jupyter-book build --html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _build/html
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

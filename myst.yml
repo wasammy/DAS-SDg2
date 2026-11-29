@@ -1,0 +1,18 @@
+# Jupyter Book 2 site config. Notebooks are shown with their saved outputs; nothing is executed during the build.
+version: 1
+project:
+  title: Detecting Underground Explosions with Fiber-Optic Sensing
+  description: ME 473 Senior Design, Group 2 (CCNY). Can a classifier trained on seismometers classify DAS data?
+  github: https://github.com/wasammy/DAS-SDg2
+  toc:
+    - file: website/index.md
+    - title: Notebooks
+      children:
+        - file: notebooks/01_das_signal_processing.ipynb
+        - file: notebooks/02_das_pipeline_demo.ipynb
+        - file: notebooks/03_feature_comparison.ipynb
+    - file: website/figures.md
+site:
+  template: book-theme
+  options:
+    folders: true
