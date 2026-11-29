@@ -5,7 +5,7 @@ ENV APP_NAME=DAS-SDg2
 WORKDIR /app
 
 # Install Python dependencies
-COPY requirements-docker.txt .
+COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY . .
 
 # Create data directories
-RUN mkdir -p /app/data /app/processed_data
+RUN mkdir -p /app/data
 
 EXPOSE 8866
 
