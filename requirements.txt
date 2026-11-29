@@ -8,5 +8,5 @@ tables>=3.8.0
 scikit-learn
 seisbench
 huggingface_hub
-jupyter
+ipykernel
 voila
