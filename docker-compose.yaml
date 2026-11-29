@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: https://github.com/wasammy/DAS-SDg2
+      dockerfile: Dockerfile
+
+    container_name: DAS-SDg2
+
+    environment:
+      APP_NAME: DAS-SDg2
+
+    ports:
+      - "8866:8866"
+
+    volumes:
+      - ./data:/app/data
+      - ./processed_data:/app/processed_data
+
+    restart: unless-stopped
