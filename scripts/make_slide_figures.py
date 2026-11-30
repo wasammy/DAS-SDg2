@@ -1,4 +1,5 @@
-"""Final-talk figures (1920x1080, blue scheme): fig_eq_vs_une, fig_seis_vs_das, fig_confusion_seis, fig_fiber_results.
+"""Final-talk figures (1920x1080, blue scheme): fig_eq_vs_une, fig_seis_vs_das, fig_confusion_seis, fig_fiber_results,
+fig_feature_importance (from the saved strain-rate v2 ensemble, no retraining).
 Run from the repo root. Needs the saved prediction CSVs in data/predictions (setc_cv_predictions.csv comes from the
 set C 5-fold run); the CI.SRT trace is downloaded from SCEDC once and cached in data/ridgecrest_north/seis.
 Usage: python scripts/make_slide_figures.py
@@ -8,6 +9,7 @@ import sys
 import warnings
 
 import h5py
+import joblib
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -236,8 +238,47 @@ def fiber_results():
         print("fiber_results: %-24s %d/%d = %.1f%% (CI %.1f-%.1f)" % row)
 
 
+READABLE = {"rms": "RMS amplitude", "peak_rms_ratio": "Peak / RMS ratio",
+            "early_e": "Early energy (P to P+5 s)", "middle_e": "Middle energy (P+5 to P+20 s)",
+            "late_e": "Late energy (P+20 to P+50 s)", "dominant_frequency": "Dominant frequency",
+            "spectral_centroid": "Spectral centroid", "bandwidth": "Spectral bandwidth",
+            "duration_20": "Time above 20% of peak", "duration_10": "Time above 10% of peak",
+            "energy_centroid_time": "Energy centroid time"}
+
+
+def feature_importance():
+    models = joblib.load("data/models/rf_lt5_srtrained_ensemble.joblib")
+    names = list(models[0].feature_names_in_)
+    imp = pd.DataFrame([m.feature_importances_ for m in models], columns=names)
+    s = pd.DataFrame({"mean": imp.mean(), "sd": imp.std(ddof=0)}).sort_values("mean")  # bottom-up, so biggest ends on top
+    fig, ax = plt.subplots(figsize=(19.2, 10.8), dpi=100)
+    y = np.arange(len(s))
+    ax.barh(y, s["mean"], height=0.62, color=BLUE, zorder=2)
+    eb = ax.errorbar(s["mean"], y, xerr=s["sd"], fmt="none", ecolor=NAVY, lw=2.5, capsize=8, capthick=2.5, zorder=4)
+    for part in eb[1] + eb[2]:
+        part.set_path_effects([pe.Stroke(linewidth=6, foreground="white"), pe.Normal()])
+    for yi, (m, sd) in zip(y, zip(s["mean"], s["sd"])):
+        ax.text(m + sd + 0.004, yi, f"{m:.3f}", va="center", fontsize=22, color=INK2)
+    ax.set_yticks(y)
+    ax.set_yticklabels([READABLE.get(n, n) for n in s.index], fontsize=24)
+    ax.tick_params(axis="y", length=0)
+    ax.set_xlim(0, (s["mean"] + s["sd"]).max() * 1.18)
+    ax.set_xlabel("mean decrease in impurity (importances sum to 1)")
+    ax.grid(axis="x", color=GRID, lw=1, zorder=0)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    fig.suptitle("What the model relies on: feature importance", x=0.06, ha="left", fontsize=36, weight="bold", y=0.975)
+    fig.text(0.06, 0.885, f"Mean over the {len(models)} random forests of the strain-rate-trained v2 ensemble; "
+                          "error bars: ±1 SD across the forests.", fontsize=22, color=INK2)
+    fig.subplots_adjust(left=0.3, right=0.97, top=0.84, bottom=0.1)
+    fig.savefig("assets/fig_feature_importance.png")
+    for n, r in s[::-1].iterrows():
+        print(f"feature_importance: {n:>22} {r['mean']:.3f} +/- {r['sd']:.3f}")
+
+
 if __name__ == "__main__":
     eq_vs_une()
     seis_vs_das()
     confusion_seis()
     fiber_results()
+    feature_importance()
