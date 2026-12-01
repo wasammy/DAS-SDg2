@@ -1,5 +1,6 @@
 """Final-talk figures (1920x1080, blue scheme): fig_eq_vs_une, fig_seis_vs_das, fig_confusion_seis, fig_fiber_results,
-fig_feature_importance (from the saved strain-rate v2 ensemble, no retraining), fig_avg_envelope_spectrum (set C traces).
+fig_feature_importance (from the saved strain-rate v2 ensemble, no retraining), fig_avg_envelope_spectrum and
+fig_eq_vs_une_typical (set C traces).
 Run from the repo root. Needs the saved prediction CSVs in data/predictions (setc_cv_predictions.csv comes from the
 set C 5-fold run); the CI.SRT trace is downloaded from SCEDC once and cached in data/ridgecrest_north/seis.
 Usage: python scripts/make_slide_figures.py
@@ -85,6 +86,66 @@ def eq_vs_une():
              fontsize=22, color=INK2)
     fig.subplots_adjust(left=0.06, right=0.985, top=0.85, bottom=0.1, hspace=0.18)
     fig.savefig("assets/fig_eq_vs_une.png")
+
+
+def eq_vs_une_typical():
+    # pick a same-station pair where each trace sits near its own class median on both features
+    import build_features as B
+    import cv_predictions as CV
+    feats = ["energy_centroid_time", "spectral_centroid"]
+    C = CV.set_c().reset_index(drop=True)
+    med = C.groupby("label")[feats].median()
+    iqr = C.groupby("label")[feats].quantile(0.75) - C.groupby("label")[feats].quantile(0.25)
+    C["typ"] = [max(abs(r[f] - med.loc[r["label"], f]) / iqr.loc[r["label"], f] for f in feats) for _, r in C.iterrows()]
+    raw = {"UNE": load_gtune(), "EQ": pd.read_hdf("data/gtune/eqs_matched.h5", "df")}
+    look = {}
+    for lab, df in raw.items():
+        for _, r in df.iterrows():
+            look[(lab, str(r["evid"]), r["net"], r["station"])] = r
+
+    def snr(r):  # same SNR test as build_features: ratio at P over the best fake window
+        fs = float(r["sampling_rate"])
+        y = B.bandpass(np.asarray(r["waveform"], dtype=float)[: int(60 * fs)], fs)
+        return B.after_before(y, fs, B.P_OFFSET_S) / np.nanmax([B.after_before(y, fs, s) for s in B.FAKE_SPLITS_S])
+
+    U, E = C[C["label"] == "UNE"], C[C["label"] == "EQ"]
+    pairs = U.merge(E, on=["net", "station"], suffixes=("_u", "_e"))
+    pairs = pairs[(pairs["dist_deg_u"] - pairs["dist_deg_e"]).abs() <= 0.5].copy()
+    pairs["score"] = pairs[["typ_u", "typ_e"]].max(axis=1)
+    pairs = pairs.sort_values("score")
+    chosen = None
+    for _, p in pairs.iterrows():
+        ru = look[("UNE", str(p["event_id_u"]), p["net"], p["station"])]
+        re_ = look[("EQ", str(p["event_id_e"]), p["net"], p["station"])]
+        su, se = snr(ru), snr(re_)
+        if su >= 3 and se >= 3:
+            chosen = (p, ru, re_, su, se)
+            break
+    p, u, e, su, se = chosen
+    print(f"eq_vs_une_typical: {len(pairs)} same-station pairs within 0.5 deg; chosen pair score {p['score']:.2f} "
+          f"(0 = exactly at both medians, 1 = one IQR away)")
+    for lab, s, ev, d in (("UNE", "u", p["event_id_u"], p["dist_deg_u"]), ("EQ", "e", p["event_id_e"], p["dist_deg_e"])):
+        print(f"  {lab} {ev} {p['net']}.{p['station']} {d * 111.19:.0f} km, SNR ratio {su if s == 'u' else se:.1f}: "
+              + "; ".join(f"{f} {p[f + '_' + s]:.2f} (class median {med.loc[lab, f]:.2f}, IQR {iqr.loc[lab, f]:.2f})" for f in feats))
+
+    wins = [preprocess_trace(r["waveform"], float(r["sampling_rate"]), p_index=round(10.0 * float(r["sampling_rate"])))[0]
+            for r in (u, e)]
+    date = lambda s: pd.Timestamp(s[:8]).strftime("%-d %b %Y") if os.name != "nt" else pd.Timestamp(s[:8]).strftime("%#d %b %Y")
+    ud, ed = date(str(p["event_id_u"])), date(str(p["event_id_e"]).replace("EQ", ""))
+    sta = f"{p['net']}.{p['station']}"
+    fig, (a1, a2) = new_fig(2)
+    trace_panel(a1, wins[0], NAVY, f"Explosion (UNE), {ud}  ·  {sta}  ·  {p['dist_deg_u'] * 111.19:.0f} km")
+    trace_panel(a2, wins[1], BLUE, f"Earthquake M{e['mag']:.1f}, {ed}  ·  {sta}  ·  {p['dist_deg_e'] * 111.19:.0f} km")
+    p_label(a1)
+    p_label(a2)
+    a2.set_xlabel("time (s), P at 10 s")
+    fig.supylabel("normalized amplitude", fontsize=24, color=INK2, x=0.012)
+    same_year = ud[-4:] == ed[-4:]
+    fig.suptitle(f"Same station{', same year' if same_year else ''}: explosion vs earthquake", x=0.06, ha="left",
+                 fontsize=36, weight="bold", y=0.975)
+    fig.text(0.06, 0.885, "Typical example: each trace is near its class's median", fontsize=22, color=INK2)
+    fig.subplots_adjust(left=0.06, right=0.985, top=0.85, bottom=0.1, hspace=0.18)
+    fig.savefig("assets/fig_eq_vs_une_typical.png")
 
 
 def srt_velocity(meta):
@@ -360,3 +421,4 @@ if __name__ == "__main__":
     fiber_results()
     feature_importance()
     avg_envelope_spectrum()
+    eq_vs_une_typical()
