@@ -1,5 +1,5 @@
 """Final-talk figures (1920x1080, blue scheme): fig_eq_vs_une, fig_seis_vs_das, fig_confusion_seis, fig_fiber_results,
-fig_feature_importance (from the saved strain-rate v2 ensemble, no retraining).
+fig_feature_importance (from the saved strain-rate v2 ensemble, no retraining), fig_avg_envelope_spectrum (set C traces).
 Run from the repo root. Needs the saved prediction CSVs in data/predictions (setc_cv_predictions.csv comes from the
 set C 5-fold run); the CI.SRT trace is downloaded from SCEDC once and cached in data/ridgecrest_north/seis.
 Usage: python scripts/make_slide_figures.py
@@ -276,9 +276,87 @@ def feature_importance():
         print(f"feature_importance: {n:>22} {r['mean']:.3f} +/- {r['sd']:.3f}")
 
 
+def avg_envelope_spectrum():
+    from scipy.signal import hilbert
+    import cv_predictions as CV
+    from src.features import extract_features
+    C = CV.set_c()
+    key = lambda d, col: list(zip(d[col].astype(str), d["net"], d["station"]))
+    raw = {"UNE": load_gtune(), "EQ": pd.read_hdf("data/gtune/eqs_matched.h5", "df")}
+    win, worst = {}, 0.0
+    for lab, df in raw.items():
+        rows = C[C["label"] == lab].set_index(pd.Index(key(C[C["label"] == lab], "event_id")))
+        df = df[[k in rows.index for k in key(df, "evid")]]
+        ws = []
+        for k, (_, r) in zip(key(df, "evid"), df.iterrows()):
+            fs = float(r["sampling_rate"])
+            w = preprocess_trace(r["waveform"], fs, p_index=round(10.0 * fs))[0]  # same call as training
+            f = extract_features(w)
+            worst = max(worst, max(abs(f[n] - rows.loc[[k], n].iloc[0]) for n in PD.FEATURES_11))
+            ws.append(w)
+        win[lab] = np.array(ws)
+    print(f"avg_envelope_spectrum: {len(win['UNE'])} UNE, {len(win['EQ'])} EQ windows; "
+          f"max |feature - training table| = {worst:.2e}")
+
+    k = 20  # 1 s moving average on the envelope
+    env = {lab: np.array([np.convolve(e, np.ones(k) / k, mode="same") for e in np.abs(hilbert(w, axis=1))]) for lab, w in win.items()}
+    env = {lab: e / e.max(axis=1, keepdims=True) for lab, e in env.items()}
+    freq = np.fft.rfftfreq(1200, 1 / 20.0)
+    band = (freq >= 0.5) & (freq <= 10.0)
+    sm = 15  # 0.25 Hz running mean on the spectrum
+    spec = {}
+    for lab, w in win.items():
+        a = np.abs(np.fft.rfft(w, axis=1))[:, band]
+        a = np.array([np.convolve(x, np.ones(sm) / sm, mode="same") for x in a])
+        spec[lab] = a / a.max(axis=1, keepdims=True)
+    f = freq[band]
+
+    fig, axes = plt.subplots(1, 2, figsize=(19.2, 10.8), dpi=100, gridspec_kw=dict(width_ratios=[1.35, 1]))
+    style = {"UNE": (NAVY, "Explosions (UNE)"), "EQ": (BLUE, "Earthquakes (EQ)")}
+    for lab in ("EQ", "UNE"):
+        color, name = style[lab]
+        n = len(win[lab])
+        e = slice(k // 2, -k // 2)  # drop the half-second the smoothing pads at each end
+        for ax, x, y in ((axes[0], T[e], env[lab][:, e]), (axes[1], f, spec[lab])):
+            lo, hi = np.percentile(y, [25, 75], axis=0)
+            ax.fill_between(x, lo, hi, color=color, alpha=0.18, lw=0)
+            ax.plot(x, y.mean(axis=0), color=color, lw=3.5, label=f"{name}, n = {n}")
+    ax = axes[0]
+    ax.axvline(10, color=INK2, lw=2, ls="--")
+    ax.text(10.5, 1.02, "P", fontsize=26, weight="bold", va="top")
+    ax.set_xlim(0, 60); ax.set_ylim(0, 1.05)
+    ax.set_xlabel("time in the 60 s window (s)"); ax.set_ylabel("envelope (each trace scaled to peak 1)")
+    ax.set_title("Average envelope", loc="left", fontsize=28, color=NAVY)
+    ax.legend(frameon=False, fontsize=22, loc="upper right")
+    ax = axes[1]
+    ax.set_xlim(0.5, 10); ax.set_ylim(0, 1.05)
+    ax.set_xlabel("frequency (Hz)"); ax.set_ylabel("amplitude (each trace scaled to max 1)")
+    ax.set_title("Average amplitude spectrum", loc="left", fontsize=28, color=NAVY)
+    for a in axes:
+        a.grid(color=GRID, lw=1)
+        for side in ("top", "right"):
+            a.spines[side].set_visible(False)
+    fig.suptitle("Explosions vs earthquakes on seismometers: average shape", x=0.06, ha="left", fontsize=36,
+                 weight="bold", y=0.975)
+    fig.text(0.06, 0.845, "Training traces under 5°, station-years with both classes, same preprocessing as training\n"
+                          "(0.5-10 Hz, 20 Hz, P at 10 s, peak = 1). Lines: mean; bands: 25-75th percentile.",
+             fontsize=21, color=INK2, linespacing=1.4)
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.76, bottom=0.1, wspace=0.22)
+    fig.savefig("assets/fig_avg_envelope_spectrum.png")
+    for lab in ("UNE", "EQ"):
+        e, s = env[lab], spec[lab]
+        t_cent = (e * T).sum(axis=1) / e.sum(axis=1)
+        f_cent = (s * f).sum(axis=1) / s.sum(axis=1)
+        print(f"avg_envelope_spectrum: {lab}: envelope centroid median {np.median(t_cent):.1f} s "
+              f"(IQR {np.percentile(t_cent, 25):.1f}-{np.percentile(t_cent, 75):.1f}); spectral centroid median "
+              f"{np.median(f_cent):.2f} Hz (IQR {np.percentile(f_cent, 25):.2f}-{np.percentile(f_cent, 75):.2f}); "
+              f"envelope peak time median {np.median(T[e.argmax(axis=1)]):.1f} s")
+
+
 if __name__ == "__main__":
     eq_vs_une()
     seis_vs_das()
     confusion_seis()
     fiber_results()
     feature_importance()
+    avg_envelope_spectrum()
